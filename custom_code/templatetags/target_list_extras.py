@@ -1,4 +1,8 @@
 from django import template
+from django.contrib.contenttypes.models import ContentType
+from django.db.models import CharField
+from django.db.models.functions import Cast
+from django_comments.models import Comment
 from ..models import Candidate
 from tom_targets.models import Target, TargetExtra
 from tom_targets.permissions import targets_for_user
@@ -15,6 +19,21 @@ register = template.Library()
 def islist(value):
     return isinstance(value, list) or isinstance(value, np.ndarray)
     
+@register.inclusion_tag('comments/list.html', takes_context=True)
+def recent_target_comments(context, limit=10):
+    """
+    Like tom_common's recent_comments, but without casting every Comment.object_pk to a 32-bit integer,
+    which fails if any comment has an object_pk > 2147483647.
+    """
+    user = context['request'].user
+    target_ids = targets_for_user(user, Target.objects.all(), 'view_target').annotate(
+        pk_str=Cast('pk', output_field=CharField())).values('pk_str')
+    return {'comment_list': Comment.objects.filter(
+        content_type=ContentType.objects.get_for_model(Target),
+        object_pk__in=target_ids,
+    ).order_by('-submit_date')[:limit]}
+
+
 @register.inclusion_tag('tom_targets/partials/galaxy_table.html')
 def galaxy_table(target):
     """
