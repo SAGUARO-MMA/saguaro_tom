@@ -228,11 +228,17 @@ FACILITIES = {
     },
 }
 
+try:
+    ATLAS_CALLBACK_URL
+except NameError:
+    ATLAS_CALLBACK_URL = None
+
 SINGLE_TARGET_DATA_SERVICES = {
     'ATLAS': {
         'class': 'custom_code.atlas.CustomAtlasForcedPhotometryService',
         'url': "https://fallingstar-data.com/forcedphot",
         'api_key': os.getenv('ATLAS_FORCED_PHOTOMETRY_API_KEY', ATLAS_API_KEY)
+        "callback_url": ATLAS_CALLBACK_URL, 
     },
 }
 
@@ -252,7 +258,7 @@ DATA_PROCESSORS = {
     'photometry': 'tom_dataproducts.processors.photometry_processor.PhotometryProcessor',
     'spectroscopy': 'custom_code.processors.spectroscopy_processor.SpectroscopyProcessor',
     'MMT': 'tom_mmt.mmt.MMTDataProcessor',
-    'atlas_photometry': 'custom_code.atlas.ClippedStackedAtlasProcessor',
+    'atlas_photometry': 'candidate_vetting.atlas.ClippedStackedAtlasProcessor',
     'LCO': 'custom_code.facilities.lco.LCODataProcessor',
 }
 
