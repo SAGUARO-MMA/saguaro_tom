@@ -431,8 +431,16 @@ def handle_antares_stream(alert, cone_search_radius_arcsec=2.0):
 
         else:
             # then this target does not exist, so we create it from scratch
-            target = data_service.to_target(alert)
+            # the post-save hook would vet the target before it has any photometry,
+            # so defer it, ingest the photometry and aliases from the alert, then vet
+            target = data_service.create_target_from_query(alert)
+            target._defer_vetting = True
+            target.save()
+            target._defer_vetting = False
             logger.info(f"No existing target found, adding {target.name} as new target")
+            data_service.to_reduced_datums(target, alert['reduced_datums'])
+            data_service.to_aliases(target, alert['aliases'])
+            vet_or_post_error(target, created=True, tns_time_limit=np.inf, slack_client=slack_lsstddf)
 
         # then parse the returned values to send relevant messages
         telescope_id = alert['reduced_datums']['photometry'][-1]['ant_survey']

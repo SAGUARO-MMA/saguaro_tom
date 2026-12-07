@@ -112,6 +112,12 @@ def vet_or_post_error(
     slack_client=None,
 ):
     """This hook runs following update of a target."""
+    # callers that need to add data (e.g., photometry) before vetting set this flag
+    # on the instance, then call vet_or_post_error explicitly once the data are in
+    if getattr(target, "_defer_vetting", False):
+        logger.info(f"Deferring vetting of {target.name}")
+        return [], []
+
     messages = []
     errors = []
     if created:
