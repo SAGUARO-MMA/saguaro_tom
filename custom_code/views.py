@@ -51,7 +51,7 @@ import os
 import re
 
 TNS = settings.DATA_SERVICES['TNS']  # includes the API credentials
-TNS_URL = TNS['base_url']
+TNS_URL = TNS['base_url'].rstrip('/')
 TNS_MARKER = 'tns_marker' + json.dumps({'tns_id': TNS['bot_id'], 'type': 'bot', 'name': TNS['bot_name']})
 TNS_FILTER_IDS = {name: fid for fid, name in TNS_FILTER_CHOICES}
 TNS_INSTRUMENT_IDS = {name.upper(): iid for iid, name in TNS_INSTRUMENT_CHOICES}
@@ -181,9 +181,10 @@ def get_tns_report_reply(report_id, request, sandbox=False):
     for _ in range(6):
         time.sleep(5)
         response = requests.post(tns_url + '/api/get/bulk-report-reply', headers={'User-Agent': TNS_MARKER}, data=json_data)
-        if response.ok:
+        if response.status_code <= 400:  # 400 is not a technical failure, so we want feedback
             break
-    response.raise_for_status()
+    else:
+        response.raise_for_status()
     feedback_section = response.json()['data']['feedback']
     feedbacks = []
     if 'at_report' in feedback_section:
@@ -212,9 +213,14 @@ def get_tns_report_reply(report_id, request, sandbox=False):
         elif '103' in feedback:  # submitted (no name change)
             iau_name = None
             break
+        elif feedback.get('ra', {}).get('value', {}).get('5'):  # duplicate report
+            log_message = feedback['ra']['value']['5'].get('message')
+            logger.error(log_message)
+            messages.error(request, log_message)
+            break
     else:  # this should never happen
         iau_name = None
-        log_message = 'Problem getting response from TNS'
+        log_message = 'Unknown problem getting response from TNS (this should never happen)'
         logger.error(log_message)
         messages.error(request, log_message)
     return iau_name
