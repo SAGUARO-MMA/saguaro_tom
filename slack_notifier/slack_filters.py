@@ -43,6 +43,7 @@ class AntaresSlackFilter(SlackNotifier):
         if latest is None:
             # no detections to report on, don't send this message!
             return
+
         previous_detections = target.photometryreduceddatum_set.filter(
             Q(brightness__isnull = False) &
             Q(timestamp__lt = latest.timestamp-timedelta(1)) &
