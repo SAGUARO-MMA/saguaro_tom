@@ -39,7 +39,9 @@ class AntaresSlackFilter(SlackNotifier):
 
         # want to ignore non-detections
         # And then also throw out anything with a low SNR before a day
-        latest = target.photometryreduceddatum_set.filter(brightness__isnull=False).latest()
+        latest = target.photometryreduceddatum_set.filter(brightness__isnull=False).order_by('timestamp').first()
+        if latest is None:
+            return  # target has no detections; this should never happen
         previous_detections = target.photometryreduceddatum_set.filter(
             Q(brightness__isnull = False) &
             Q(timestamp__lt = latest.timestamp-timedelta(1)) &
