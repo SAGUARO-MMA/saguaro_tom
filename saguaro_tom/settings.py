@@ -286,7 +286,7 @@ DATA_SERVICES = BROKERS = {
         'api_key': TNS_API_KEY,
         'bot_id': '60911',
         'bot_name': 'SAGUARO_Bot1',
-        'base_url': 'https://www.wis-tns.org/',
+        'base_url': 'https://www.wis-tns.org',  # do not add the trailing slash!
     },
 }
 
