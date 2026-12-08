@@ -40,6 +40,7 @@ from io import BytesIO
 import astropy_healpix as ah
 import numpy as np
 import traceback
+from antares_client.models import Locus
 from tom_targets.models import Target, TargetName
 from tom_targets.utils import cone_search_filter
 import time
@@ -393,7 +394,7 @@ def handle_antares_stream_async(locus):
     data_service = AntaresDataService()
     try:
         alert_finite = data_service.serialize_locus(None, locus)
-        handle_antares_stream.enqueue(alert_finite)
+        handle_antares_stream_task.enqueue(alert_finite)
         logger.debug(f"sent {locus.locus_id} to queue")
     except Exception:
         exc = traceback.format_exc()
@@ -401,10 +402,18 @@ def handle_antares_stream_async(locus):
 
 
 @task(queue_name="antares", priority=settings.PRIORITY_HIGH)
+def handle_antares_stream_task(*args, **kwargs):
+    """A wrapper on handle_antares_stream as a task, so we can run synchronously for testing"""
+    handle_antares_stream(*args, **kwargs)
+
+
 def handle_antares_stream(alert, cone_search_radius_arcsec=2.0):
     try:
         data_service = AntaresDataService()
 
+        if isinstance(alert, Locus):
+            alert = data_service.serialize_locus(None, alert)
+        
         # check for existing targets within 2"
         target_matches = list(
             cone_search_filter(
@@ -426,13 +435,27 @@ def handle_antares_stream(alert, cone_search_radius_arcsec=2.0):
                 target.name = alert['name']
                 logger.info(f" - replacing temporary name with {target.name}")
 
-            # vetting includes updating ANTARES photometry/aliases and adding host galaxies needed for Slack
-            vet_or_post_error(target, created=True, tns_time_limit=np.inf, slack_client=slack_lsstddf)
-
         else:
             # then this target does not exist, so we create it from scratch
-            target = data_service.to_target(alert)
+            # the post-save hook would vet the target before it has any photometry,
+            # so defer it, ingest the photometry and aliases from the alert, then vet
+            target = data_service.create_target_from_query(alert)
+            target._defer_vetting = True
+            target.save()
+            target._defer_vetting = False
             logger.info(f"No existing target found, adding {target.name} as new target")
+
+        # regardless of if the transient is already in our database, add the aliases
+        # and photometry, then re-vet (but skip antares query)
+        data_service.to_reduced_datums(target, alert['reduced_datums'])
+        data_service.to_aliases(target, alert['aliases'])
+        vet_or_post_error(
+            target,
+            created=True,
+            tns_time_limit=np.inf,
+            slack_client=slack_lsstddf,
+            query_antares=False # since we get the photometry from the alert
+        )
 
         # then parse the returned values to send relevant messages
         telescope_id = alert['reduced_datums']['photometry'][-1]['ant_survey']
