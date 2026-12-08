@@ -109,6 +109,7 @@ def vet_or_post_error(
     tns_time_limit: float = 5.0,
     run_mpc=False,
     run_atlas=True,
+    query_antares=True,
     slack_client=None,
 ):
     """This hook runs following update of a target."""
@@ -290,12 +291,13 @@ def vet_or_post_error(
                     target.distance_err = np.mean(disterr)
 
         # ingest any ZTF or LSST photometry and internal names from ANTARES
-        data_service = AntaresDataService()
-        data = data_service.query_reduced_data(target)
-        data_service.to_reduced_datums(target, data)
-        alias_data = data_service.query_aliases(target=target)
-        data_service.to_aliases(target, alias_data)
-
+        if query_antares:
+            data_service = AntaresDataService()
+            data = data_service.query_reduced_data(target)
+            data_service.to_reduced_datums(target, data)
+            alias_data = data_service.query_aliases(target=target)
+            data_service.to_aliases(target, alias_data)
+            
         # only save once to avoid too many recursive calls to this function
         target.save()
 

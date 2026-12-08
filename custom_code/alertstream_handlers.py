@@ -435,9 +435,6 @@ def handle_antares_stream(alert, cone_search_radius_arcsec=2.0):
                 target.name = alert['name']
                 logger.info(f" - replacing temporary name with {target.name}")
 
-            # vetting includes updating ANTARES photometry/aliases and adding host galaxies needed for Slack
-            vet_or_post_error(target, created=True, tns_time_limit=np.inf, slack_client=slack_lsstddf)
-
         else:
             # then this target does not exist, so we create it from scratch
             # the post-save hook would vet the target before it has any photometry,
@@ -447,9 +444,18 @@ def handle_antares_stream(alert, cone_search_radius_arcsec=2.0):
             target.save()
             target._defer_vetting = False
             logger.info(f"No existing target found, adding {target.name} as new target")
-            data_service.to_reduced_datums(target, alert['reduced_datums'])
-            data_service.to_aliases(target, alert['aliases'])
-            vet_or_post_error(target, created=True, tns_time_limit=np.inf, slack_client=slack_lsstddf)
+
+        # regardless of if the transient is already in our database, add the aliases
+        # and photometry, then re-vet (but skip antares query)
+        data_service.to_reduced_datums(target, alert['reduced_datums'])
+        data_service.to_aliases(target, alert['aliases'])
+        vet_or_post_error(
+            target,
+            created=True,
+            tns_time_limit=np.inf,
+            slack_client=slack_lsstddf,
+            query_antares=False # since we get the photometry from the alert
+        )
 
         # then parse the returned values to send relevant messages
         telescope_id = alert['reduced_datums']['photometry'][-1]['ant_survey']
