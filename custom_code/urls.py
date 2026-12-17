@@ -6,7 +6,7 @@ from .views import CSSFieldListView, GWListView, GRBListView, NeutrinoListView, 
 from .views import CSSFieldExportView, CSSFieldSubmitView, EventCandidateCreateView
 from tom_nonlocalizedevents.views import SupereventIdView
 from .views import SelectHostGalaxyView, ClearHostGalaxyView, TargetGroupingAddRemoveView, TargetGroupAddByNameView
-from .views import TargetGroupNameSuggestView, TargetGroupPermissionsView
+from .views import TargetGroupNameSuggestView, TargetGroupPermissionsView, TargetSendToSNExView
 
 
 
@@ -30,6 +30,7 @@ urlpatterns = [
     path('targets/groups/<int:pk>/permissions/', TargetGroupPermissionsView.as_view(), name='group-permissions'),
     path('targets/<int:pk>/vet/', TargetVettingView.as_view(), name='vet'),
     path('targets/<int:pk>/mpc/', TargetMPCView.as_view(), name='mpc'),
+    path('targets/<int:pk>/send-to-snex/', TargetSendToSNExView.as_view(), name='send-to-snex'),
     path('targets/search/', TargetNameSearchView.as_view(), name='search'),
     path('targets/', TargetListView.as_view(), name='list'),
     path('observations/<str:facility>/create/', ObservationCreateView.as_view(), name='create'),
