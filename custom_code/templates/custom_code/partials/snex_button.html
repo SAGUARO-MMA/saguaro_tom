@@ -1,0 +1,13 @@
+{% if user.is_authenticated %}
+<style>
+    #send-to-snex .htmx-indicator { display: none; }
+    #send-to-snex.htmx-request .htmx-indicator { display: inline-block; }
+</style>
+<form id="send-to-snex" hx-post="{% url 'custom_code:send-to-snex' pk=target.id %}" hx-swap="none" hx-disabled-elt="find button" hx-on:snex-target-ready="window.open(event.detail.url) || window.location.assign(event.detail.url)" class="d-inline">
+    {% csrf_token %}
+    <button type="submit" title="Send target to SNEx and open its page there" class="btn btn-success">
+        <span class="spinner-border spinner-border-sm htmx-indicator" role="status" aria-hidden="true"></span>
+        Send to SNEx
+    </button>
+</form>
+{% endif %}
