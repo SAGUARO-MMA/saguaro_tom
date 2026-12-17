@@ -604,7 +604,7 @@ class TargetMPCView(LoginRequiredMixin, RedirectView):
 class TargetSendToSNExView(LoginRequiredMixin, View):
     """
     View that sends the basic target information from Saguaro to SNEx.
-    Requires a SNEx api token to be set from a production account.
+    Requires a SNEx API token to be set from a production account.
     """
     def post(self, request, *args, **kwargs):
         """
