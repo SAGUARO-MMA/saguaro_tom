@@ -636,7 +636,7 @@ class TargetSendToSNExView(LoginRequiredMixin, View):
         else:
             snex_target_url = f"{settings.SNEX_URL}/targets/{response.json()['id']}/"
             return HttpResponse(headers={'HX-Trigger': json.dumps({'snex-target-ready': {'url': snex_target_url}})})
-        return HttpResponse(headers={'HX-Refresh': 'true'})
+        return render(request, 'tom_common/partials/messages.html')
 
 
 class TargetNameSearchView(OldTargetNameSearchView):
