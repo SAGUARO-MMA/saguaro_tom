@@ -60,3 +60,5 @@ TNS_API_KEY = ''        # API key for the Transient Name Server
 TREASUREMAP_API_KEY = '' # API key for the Gravitational Wave Treasure Map
 # the callback URL for ATLAS FP
 ATLAS_CALLBACK_URL = "https://sand.as.arizona.edu/saguaro_tom/dataproducts/api/atlas_processor/"
+SNEX_API_TOKEN = ''     # API token for the SAGUARO service account on SNEx
+SNEX_URL = ''           # base URL of SNEx, without the trailing slash

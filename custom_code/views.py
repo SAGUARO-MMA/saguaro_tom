@@ -601,6 +601,44 @@ class TargetMPCView(LoginRequiredMixin, RedirectView):
         return referer
 
 
+class TargetSendToSNExView(LoginRequiredMixin, View):
+    """
+    View that sends the basic target information from Saguaro to SNEx.
+    Requires a SNEx API token to be set from a production account.
+    """
+    def post(self, request, *args, **kwargs):
+        """
+        Method that handles the POST requests for this view.
+        """
+        target = get_object_or_404(targets_for_user(request.user, Target.objects.all(), 'view_target'), pk=kwargs['pk'])
+        try:
+            response = requests.post(
+                f'{settings.SNEX_URL}/api/targets/',
+                headers={'Authorization': f'Token {settings.SNEX_API_TOKEN}'},
+                json={
+                    'name': target.name,
+                    'type': target.type,
+                    'ra': target.ra,
+                    'dec': target.dec,
+                    'aliases': [{'name': alias.name} for alias in target.aliases.all()],
+                },
+                timeout=30,
+            )
+            response.raise_for_status()
+        except requests.HTTPError:
+            logger.error(f'SNEx rejected {target.name}: {response.status_code} {response.text}')
+            json_response = response.headers.get('Content-Type') == 'application/json'
+            error = response.json().get('detail', response.reason) if json_response else response.reason
+            messages.error(request, f'SNEx did not accept {target.name} ({response.status_code}): {error}')
+        except requests.RequestException as e:
+            logger.error(f'Could not reach SNEx for {target.name}: {e}')
+            messages.error(request, 'Could not reach SNEx.')
+        else:
+            snex_target_url = f"{settings.SNEX_URL}/targets/{response.json()['id']}/"
+            return HttpResponse(headers={'HX-Trigger': json.dumps({'snex-target-ready': {'url': snex_target_url}})})
+        return render(request, 'tom_common/partials/messages.html')
+
+
 class TargetNameSearchView(OldTargetNameSearchView):
     """
     View for searching by target name. If the search returns one result, the view redirects to the corresponding

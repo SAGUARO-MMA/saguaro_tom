@@ -21,4 +21,5 @@ class CustomCodeConfig(AppConfig):
             {'partial': 'custom_code/partials/tns_button.html'},
             {'partial': 'custom_code/partials/mpc_button.html'},
             {'partial': 'custom_code/partials/vet_button.html'},
+            {'partial': 'custom_code/partials/snex_button.html'},
         ]
