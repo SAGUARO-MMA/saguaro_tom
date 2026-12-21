@@ -15,14 +15,16 @@ def host(name, dist, offset):
 
 class NearbyNuclearSlackFilterTest(TestCase):
     def setUp(self):
-        self.target = Target(name="SN2026ajoi", type="SIDEREAL", ra=151.5165875, dec=2.4358458)
+        self.target = Target(name="AT2026ajoi", type="SIDEREAL", ra=151.5165875, dec=2.4358458)
         self.target._defer_vetting = True  # skip the real post-save vetting hook
         self.target.save()
         self.set_extras(hosts=[host("NGC 1", 342.4, 0.3)])
         self.filter = NearbyNuclearSlackFilter(token="test-token")
 
-    def set_extras(self, hosts=None, agn=None, gaia="None", ps1="None", asassn="None"):
+    def set_extras(self, hosts=None, agn=None, gaia="None", ps1="None", asassn="None", classification=None):
         extras = {"Gaia Match": gaia, "PS1 Match": ps1, "ASASSN Match": asassn}
+        if classification is not None:
+            extras["Classification"] = classification
         if hosts is not None:
             extras["Host Galaxies"] = json.dumps(hosts)
         if agn is not None:
@@ -47,7 +49,7 @@ class NearbyNuclearSlackFilterTest(TestCase):
 
         msg = self.filter.filter_alert_stream(self.target)
 
-        self.assertIn("SN2026ajoi", msg)
+        self.assertIn("AT2026ajoi", msg)
         self.assertIn("RA, Dec = 151.51659, +2.43585 (10:06:03.981 +02:26:09.04)", msg)
         self.assertIn('342 Mpc (NGC 1, 0.30" offset)', msg)
         self.assertIn("Latest detection: 19.15 mag in lssty (MJD 61395.33, from OrcusGate)", msg)
@@ -79,12 +81,27 @@ class NearbyNuclearSlackFilterTest(TestCase):
             "Gaia variable": dict(hosts=[host("NGC 1", 342.4, 0.3)], gaia="Gaia DR3 1"),
             "PS1 point source": dict(hosts=[host("NGC 1", 342.4, 0.3)], ps1="PS1 1"),
             "ASAS-SN variable": dict(hosts=[host("NGC 1", 342.4, 0.3)], asassn="ASASSN-V 1"),
+            "classified SN Ia": dict(hosts=[host("NGC 1", 342.4, 0.3)], classification="SN Ia"),
+            "classified SN IIn": dict(hosts=[host("NGC 1", 342.4, 0.3)], classification="SN IIn"),
+            "classified SLSN-I": dict(hosts=[host("NGC 1", 342.4, 0.3)], classification="SLSN-I"),
         }
         for case, extras in cases.items():
             with self.subTest(case):
                 TargetExtra.objects.filter(target=self.target).delete()
                 self.set_extras(**extras)
                 self.assertIsNone(self.filter.filter_alert_stream(self.target))
+
+    def test_sn_name_is_rejected(self):
+        for name in ["SN2026ajoi", "SN 2026ajoi"]:
+            with self.subTest(name):
+                self.target.name = name
+                self.assertIsNone(self.filter.filter_alert_stream(self.target))
+
+    def test_non_sn_classifications_pass(self):
+        for classification in ["TDE", "Other", "Nova", "LRN", ""]:
+            with self.subTest(classification):
+                self.set_extras(hosts=[host("NGC 1", 342.4, 0.3)], classification=classification)
+                self.assertIsNotNone(self.filter.filter_alert_stream(self.target))
 
     def test_empty_agn_list_is_not_an_agn(self):
         self.set_extras(hosts=[host("NGC 1", 342.4, 0.3)], agn=[])

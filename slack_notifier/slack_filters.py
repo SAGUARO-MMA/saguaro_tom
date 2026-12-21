@@ -2,6 +2,7 @@
 Custom filters (i.e., subclasses of SlackNotifier)
 """
 import json
+import re
 from datetime import datetime, timedelta
 from astropy.time import Time
 import numpy as np
@@ -121,8 +122,8 @@ class AntaresSlackFilter(SlackNotifier):
                 
 class NearbyNuclearSlackFilter(SlackNotifier):
     """
-    Transients that are not associated with an AGN or a point source, and are within max_offset
-    arcsec of the center of a candidate host galaxy within max_dist Mpc
+    Transients that are not classified as supernovae, are not associated with an AGN or a point
+    source, and are within max_offset arcsec of the center of a candidate host galaxy within max_dist Mpc
     """
 
     def __init__(self, max_dist=1000., max_offset=1., token=settings.SLACK_TOKEN_TNS50):
@@ -135,9 +136,13 @@ class NearbyNuclearSlackFilter(SlackNotifier):
 
     def filter_alert_stream(self, target):
         extras = {te.key: te.value for te in target.targetextra_set.filter(key__in=[
-            "Host Galaxies", "Associated AGN", "Gaia Match", "PS1 Match", "ASASSN Match"
+            "Host Galaxies", "Associated AGN", "Gaia Match", "PS1 Match", "ASASSN Match", "Classification"
         ])}
 
+        # classified as a supernova, either by its TNS name or its TNS classification (e.g., SN Ia, SLSN-I)
+        if (split_name(target.name)["prefix"].strip() == "SN"
+                or re.match(r"(SN|SLSN)\b", extras.get("Classification") or "")):
+            return
         if extras.get("Associated AGN") and json.loads(extras["Associated AGN"]):
             return  # associated with an AGN
         if any(extras.get(key, "None") != "None" for key in ["Gaia Match", "PS1 Match", "ASASSN Match"]):
