@@ -22,8 +22,6 @@ import requests
 from astropy import units as u
 from astropy.time import Time, TimezoneInfo
 from django import forms
-from django.core.exceptions import ValidationError
-from django.db import IntegrityError
 from tom_dataproducts.models import PhotometryReducedDatum
 from tom_dataservices.dataservices import DataService, NotConfiguredError, QueryServiceError
 from tom_dataservices.forms import BaseQueryForm
@@ -230,20 +228,20 @@ class OrcusDataService(DataService):
             key = (timestamp, point["filter"], instrument, mag, limit)
             if key in existing:
                 continue
-            try:
-                reduced_datums.append(PhotometryReducedDatum.objects.create(
-                    target=target,
-                    timestamp=timestamp,
-                    bandpass=point["filter"],
-                    instrument=instrument,
-                    brightness=mag,
-                    brightness_error=point.get("magerr") if mag is not None else None,
-                    limit=limit,
-                    unit="mag",
-                    source_name=self.name,
-                ))
-            except (IntegrityError, ValidationError) as e:  # same point already ingested from another source
-                logger.debug(f"Skipping duplicate Orcus Gate photometry for {target.name}: {e}")
+            reduced_datums.append(PhotometryReducedDatum(
+                target=target,
+                timestamp=timestamp,
+                bandpass=point["filter"],
+                instrument=instrument,
+                brightness=mag,
+                brightness_error=point.get("magerr") if mag is not None else None,
+                limit=limit,
+                unit="mag",
+                source_name=self.name,
+            ))
             existing.add(key)
-        logger.info(f"Added {len(reduced_datums)} photometry points from Orcus Gate to {target.name}")
+        # one bulk insert instead of validating and saving each point (several queries per point);
+        # ignore_conflicts skips points that are already stored from another source
+        PhotometryReducedDatum.objects.bulk_create(reduced_datums, batch_size=1000, ignore_conflicts=True)
+        logger.info(f"Added up to {len(reduced_datums)} new photometry points from Orcus Gate to {target.name}")
         return reduced_datums

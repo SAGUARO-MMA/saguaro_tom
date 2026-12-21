@@ -3,7 +3,7 @@ import os
 from unittest import mock
 
 from astropy import units as u
-from astropy.time import Time
+from astropy.time import Time, TimezoneInfo
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase, override_settings
 from tom_dataproducts.models import PhotometryReducedDatum
@@ -127,6 +127,39 @@ class OrcusQueryTest(SimpleTestCase):
         no_tns = results[3]
         self.assertEqual(no_tns["name"], CANDIDATES[3]["id"])
         self.assertNotIn(no_tns["name"], no_tns["aliases"])
+
+
+class OrcusPhotometryIngestTest(TestCase):
+    def setUp(self):
+        self.target = Target(name="AT2026abc", type="SIDEREAL", ra=1.0, dec=1.0)
+        self.target._defer_vetting = True  # skip the real post-save vetting hook
+        self.target.save()
+        self.photometry = [
+            {"mjd": 61000 + i / 100, "filter": "lssti", "mag": 19 + i / 1000, "magerr": 0.01,
+             "instrument_name": "LSSTCam"}
+            for i in range(1500)
+        ]
+
+    def test_bulk_insert(self):
+        # a constant number of queries, not several per point, which made saving from the UI time out
+        with self.assertNumQueries(3):  # existing points, then one insert per batch of 1000
+            OrcusDataService().create_reduced_datums_from_query(self.target, self.photometry)
+        self.assertEqual(PhotometryReducedDatum.objects.filter(target=self.target).count(), 1500)
+
+        with self.assertNumQueries(1):  # re-running only checks for existing points
+            OrcusDataService().create_reduced_datums_from_query(self.target, self.photometry)
+        self.assertEqual(PhotometryReducedDatum.objects.filter(target=self.target).count(), 1500)
+
+    def test_skips_point_stored_by_another_source(self):
+        point = self.photometry[0]
+        PhotometryReducedDatum.objects.create(
+            target=self.target,
+            timestamp=Time(point["mjd"], format="mjd").to_datetime(TimezoneInfo()),
+            bandpass=point["filter"], instrument=point["instrument_name"], brightness=point["mag"],
+            source_name="ANTARES",
+        )
+        OrcusDataService().create_reduced_datums_from_query(self.target, self.photometry[:10])
+        self.assertEqual(PhotometryReducedDatum.objects.filter(target=self.target).count(), 10)
 
 
 @override_settings(DATA_SERVICES=TEST_DATA_SERVICES)
