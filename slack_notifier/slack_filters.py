@@ -119,6 +119,62 @@ class AntaresSlackFilter(SlackNotifier):
         base_str += ' ' + ALERT_LINKS.format(target=target) 
         return base_str
                 
+class NearbyNuclearSlackFilter(SlackNotifier):
+    """
+    Transients that are not associated with an AGN or a point source, and are within max_offset
+    arcsec of the center of a candidate host galaxy within max_dist Mpc
+    """
+
+    def __init__(self, max_dist=1000., max_offset=1., token=settings.SLACK_TOKEN_TNS50):
+        self.max_dist = max_dist
+        self.max_offset = max_offset
+        super().__init__(
+            slack_channel = "nearby-nuclear-transient-alerts",
+            token = token,
+        )
+
+    def filter_alert_stream(self, target):
+        extras = {te.key: te.value for te in target.targetextra_set.filter(key__in=[
+            "Host Galaxies", "Associated AGN", "Gaia Match", "PS1 Match", "ASASSN Match"
+        ])}
+
+        if extras.get("Associated AGN") and json.loads(extras["Associated AGN"]):
+            return  # associated with an AGN
+        if any(extras.get(key, "None") != "None" for key in ["Gaia Match", "PS1 Match", "ASASSN Match"]):
+            return  # associated with a star/point source
+
+        hosts = [
+            galaxy for galaxy in json.loads(extras.get("Host Galaxies") or "[]")
+            if galaxy.get("Dist") is not None and galaxy["Dist"] <= self.max_dist
+            and galaxy.get("Offset") is not None and galaxy["Offset"] <= self.max_offset
+        ][:3]  # already sorted by Pcc
+        if not hosts:
+            return
+
+        slack_alert = (
+            f'Possible nearby nuclear transient {target.name}\n'
+            f'RA, Dec = {target.ra:.5f}, {target.dec:+.5f} '
+            f'({deg_to_sexigesimal(target.ra, "hms")} {deg_to_sexigesimal(target.dec, "dms")})\n'
+            'Host galaxies: ' + ', '.join(
+                f'{galaxy["Dist"]:.0f} Mpc ({galaxy["ID"]}, {galaxy["Offset"]:.2f}" offset)' for galaxy in hosts
+            ) + '\n'
+        )
+
+        latest = target.photometryreduceddatum_set.filter(brightness__isnull=False).order_by('timestamp').last()
+        if latest is None:
+            slack_alert += 'Latest detection: no detections yet\n'
+        else:
+            slack_alert += (
+                f'Latest detection: {latest.brightness:.2f} mag in {latest.bandpass} '
+                f'(MJD {Time(latest.timestamp).mjd:.2f}'
+                + (f', from {latest.source_name}' if latest.source_name else '') + ')\n'
+            )
+
+        target.tns_objname = split_name(target.name)['tns_objname']
+        slack_alert += ALERT_LINKS.format(target=target)
+        return slack_alert
+
+
 class DistanceLimitedSlackFilter(SlackNotifier):
 
     def __init__(self, max_dist, token=settings.SLACK_TOKEN_TNS):
