@@ -1,3 +1,182 @@
-from django.test import TestCase
+import json
+import os
+from unittest import mock
 
-# Create your tests here.
+from astropy import units as u
+from astropy.time import Time
+from django.core.management import call_command
+from django.test import SimpleTestCase, TestCase, override_settings
+from tom_dataproducts.models import PhotometryReducedDatum
+from tom_dataservices.dataservices import QueryServiceError
+from tom_dataservices.models import DataServiceQuery
+from tom_targets.models import Target, TargetName
+
+from custom_code.dataservices.orcus import OrcusDataService, OrcusForm
+
+TEST_DATA = os.path.join(os.path.dirname(__file__), "test_data")
+
+with open(os.path.join(TEST_DATA, "orcus_candidates.json")) as _f:
+    ORCUS_RESPONSE = json.load(_f)
+CANDIDATES = ORCUS_RESPONSE["data"]["candidates"]
+SN2026AJOI = CANDIDATES[0]  # Orcus ID 171194030183415819, associated with ZTF26acisktj
+
+TEST_DATA_SERVICES = {"OrcusGate": {"api_key": "test-token"}}
+
+ORCUS_FILTERS = [
+    {"id": 38, "name": "nearby_nuclear_transients"},
+    {"id": 40, "name": "duplicated_name"},
+    {"id": 41, "name": "duplicated_name"},
+]
+
+ORCUS_PHOTOMETRY = [
+    {"mjd": 61355.329, "filter": "lsstu", "mag": 19.73, "magerr": 0.05, "limiting_mag": 22.1,
+     "instrument_name": "LSSTCam"},
+    {"mjd": 61356.300, "filter": "lsstg", "mag": None, "magerr": None, "limiting_mag": 21.5,
+     "instrument_name": "LSSTCam"},
+    {"mjd": 61357.334, "filter": "lssti", "mag": 19.09, "magerr": 0.01, "limiting_mag": 22.4,
+     "instrument_name": "LSSTCam"},
+]
+
+
+def mock_response(data, status="success"):
+    resp = mock.Mock()
+    resp.json.return_value = {"status": status, "data": data, "message": "something went wrong"}
+    return resp
+
+
+def fake_orcus_api(url, params=None, **kwargs):
+    """Stand-in for requests.get against the Orcus Gate API"""
+    if url.endswith("/api/filters"):
+        return mock_response(ORCUS_FILTERS)
+    if url.endswith("/api/candidates"):
+        return mock_response(ORCUS_RESPONSE["data"])
+    if url.endswith("/api/sources/171194030183415819/photometry"):
+        return mock_response(ORCUS_PHOTOMETRY)
+    if "/photometry" in url:
+        return mock_response([])
+    raise ValueError(f"unexpected URL {url}")
+
+
+class OrcusFormTest(SimpleTestCase):
+    def test_requires_a_start(self):
+        form = OrcusForm({"data_service": "OrcusGate", "filter": "38"})
+        self.assertFalse(form.is_valid())
+        self.assertIn("Days Ago or a Start Date", str(form.errors))
+
+    def test_bad_start_date(self):
+        form = OrcusForm({"data_service": "OrcusGate", "filter": "38", "start_date": "yesterday-ish"})
+        self.assertFalse(form.is_valid())
+        self.assertIn("start_date", form.errors)
+
+    def test_valid(self):
+        for start in [{"days_ago": "1"}, {"start_date": "2026-12-20T06:00:00"}]:
+            form = OrcusForm({"data_service": "OrcusGate", "filter": "nearby_nuclear_transients", **start})
+            self.assertTrue(form.is_valid(), form.errors)
+
+
+@override_settings(DATA_SERVICES=TEST_DATA_SERVICES)
+@mock.patch("custom_code.dataservices.orcus.requests.get", side_effect=fake_orcus_api)
+class OrcusQueryTest(SimpleTestCase):
+    def test_filter_by_id_does_not_look_up_filters(self, mock_get):
+        params = OrcusDataService().build_query_parameters({"filter": "38", "start_date": "2026-12-20"})
+        self.assertEqual(params, {"filterIDs": "38", "startDate": "2026-12-20T00:00:00.000"})
+        mock_get.assert_not_called()
+
+    def test_filter_by_name_and_days_ago(self, mock_get):
+        params = OrcusDataService().build_query_parameters(
+            {"filter": "nearby_nuclear_transients, 39", "days_ago": 0.5}
+        )
+        self.assertEqual(params["filterIDs"], "38,39")
+        start = Time(params["startDate"])
+        self.assertAlmostEqual((Time.now() - start).to_value(u.day), 0.5, places=3)
+        self.assertEqual(mock_get.call_args.kwargs["headers"], {"Authorization": "token test-token"})
+
+    def test_unknown_or_ambiguous_filter_name(self, mock_get):
+        for name, message in [("nope", "No Orcus Gate filter"), ("duplicated_name", "More than one")]:
+            with self.assertRaisesRegex(QueryServiceError, message):
+                OrcusDataService().build_query_parameters({"filter": name, "days_ago": 1})
+
+    def test_query_pages_through_results(self, mock_get):
+        page1 = dict(ORCUS_RESPONSE["data"], candidates=CANDIDATES[:5])
+        page2 = dict(ORCUS_RESPONSE["data"], pageNumber=2, candidates=CANDIDATES[5:])
+        mock_get.side_effect = [mock_response(page1), mock_response(page2)]
+
+        candidates = OrcusDataService().query_service({"filterIDs": "38", "startDate": "2026-12-20"})
+
+        self.assertEqual([c["id"] for c in candidates], [c["id"] for c in CANDIDATES])
+        second = mock_get.call_args_list[1].kwargs["params"]
+        self.assertEqual((second["pageNumber"], second["queryID"]), (2, ORCUS_RESPONSE["data"]["queryID"]))
+
+    def test_error_status(self, mock_get):
+        mock_get.side_effect = None
+        mock_get.return_value = mock_response(None, status="error")
+        with self.assertRaisesRegex(QueryServiceError, "something went wrong"):
+            OrcusDataService().query_service({"filterIDs": "38", "startDate": "2026-12-20"})
+
+    def test_query_targets(self, mock_get):
+        results = OrcusDataService().query_targets({"filterIDs": "38", "startDate": "2026-12-20"})
+        self.assertEqual(len(results), len(CANDIDATES))
+        self.assertEqual(results[0], {
+            "name": "SN2026ajoi",
+            "ra": SN2026AJOI["ra"],
+            "dec": SN2026AJOI["dec"],
+            "orcus_id": "171194030183415819",
+            "filters": ["nearby_nuclear_transients"],
+            "aliases": ["171194030183415819", "ZTF26acisktj"],
+        })
+        no_tns = results[3]
+        self.assertEqual(no_tns["name"], CANDIDATES[3]["id"])
+        self.assertNotIn(no_tns["name"], no_tns["aliases"])
+
+
+@override_settings(DATA_SERVICES=TEST_DATA_SERVICES)
+@mock.patch("custom_code.hooks.vet_or_post_error")  # the target_post_save hook
+@mock.patch("custom_code.dataservices.orcus.requests.get", side_effect=fake_orcus_api)
+class RunOrcusQueryTest(TestCase):
+    def setUp(self):
+        self.query = DataServiceQuery.objects.create(
+            name="Orcus nuclear transients",
+            data_service="OrcusGate",
+            parameters={"data_service": "OrcusGate", "filter": "nearby_nuclear_transients", "days_ago": 1},
+        )
+
+    def run_query(self):
+        call_command("rundataquery", self.query.id, stdout=open(os.devnull, "w"))
+
+    def test_rundataquery_creates_targets(self, mock_get, mock_vet):
+        self.run_query()
+
+        self.assertEqual(Target.objects.count(), len(CANDIDATES))
+        target = Target.objects.get(name="SN2026ajoi")
+        self.assertEqual(
+            set(target.aliases.values_list("name", flat=True)), {"171194030183415819", "ZTF26acisktj"}
+        )
+        phot = PhotometryReducedDatum.objects.filter(target=target, source_name="OrcusGate")
+        self.assertEqual(phot.count(), 3)
+        nondet = phot.get(brightness__isnull=True)
+        self.assertEqual((nondet.bandpass, nondet.limit), ("lsstg", 21.5))
+        # photometry is requested for both of the target's Orcus Gate object IDs
+        phot_urls = {c.args[0] for c in mock_get.call_args_list}
+        self.assertIn("https://orcusgate.org/api/sources/ZTF26acisktj/photometry", phot_urls)
+        # each new target was vetted once by the post-save hook
+        self.assertEqual(mock_vet.call_count, len(CANDIDATES))
+        self.assertTrue(all(c.kwargs["created"] for c in mock_vet.call_args_list))
+
+    def test_rerunning_does_not_duplicate(self, mock_get, mock_vet):
+        self.run_query()
+        self.run_query()
+
+        self.assertEqual(Target.objects.count(), len(CANDIDATES))
+        self.assertEqual(TargetName.objects.filter(target__name="SN2026ajoi").count(), 2)
+        self.assertEqual(PhotometryReducedDatum.objects.count(), 3)
+
+    def test_matches_existing_target_by_position(self, mock_get, mock_vet):
+        existing = Target.objects.create(
+            name="AT2026xyz", type="SIDEREAL", ra=SN2026AJOI["ra"] + 1e-4, dec=SN2026AJOI["dec"]
+        )
+        self.run_query()
+
+        self.assertFalse(Target.objects.filter(name="SN2026ajoi").exists())
+        self.assertEqual(set(existing.aliases.values_list("name", flat=True)),
+                         {"171194030183415819", "ZTF26acisktj"})
+        self.assertEqual(PhotometryReducedDatum.objects.filter(target=existing).count(), 3)
