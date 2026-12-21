@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_TIMEOUT = 60
 CONE_SEARCH_RADIUS_ARCSEC = 2.0
 NUM_PER_PAGE = 500
+DETECTION_THRESHOLD_SNR = 5.0  # as for Rubin and ZTF alerts
 # Orcus Gate object IDs are survey IDs: LSST diaObjectIds (all digits) and ZTF object names
 ORCUS_OBJ_ID_PATTERN = re.compile(r"^(\d{12,20}|ZTF\d{2}[a-z]{7})$")
 
@@ -219,7 +220,10 @@ class OrcusDataService(DataService):
         )
         reduced_datums = []
         for point in data:
-            mag = point.get("mag")
+            # Orcus Gate returns a mag for any positive flux, however insignificant (e.g. forced
+            # photometry), so only points above the detection threshold count as detections
+            detected = point.get("snr") is not None and point["snr"] >= DETECTION_THRESHOLD_SNR
+            mag = point.get("mag") if detected else None
             limit = None if mag is not None else point.get("limiting_mag")
             if mag is None and limit is None:
                 continue

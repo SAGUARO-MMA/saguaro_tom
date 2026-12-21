@@ -29,11 +29,14 @@ ORCUS_FILTERS = [
 ]
 
 ORCUS_PHOTOMETRY = [
-    {"mjd": 61355.329, "filter": "lsstu", "mag": 19.73, "magerr": 0.05, "limiting_mag": 22.1,
+    {"mjd": 61355.329, "filter": "lsstu", "mag": 19.73, "magerr": 0.05, "limiting_mag": 22.1, "snr": 21.7,
      "instrument_name": "LSSTCam"},
-    {"mjd": 61356.300, "filter": "lsstg", "mag": None, "magerr": None, "limiting_mag": 21.5,
+    {"mjd": 61356.300, "filter": "lsstg", "mag": None, "magerr": None, "limiting_mag": 21.5, "snr": -0.8,
      "instrument_name": "LSSTCam"},
-    {"mjd": 61357.334, "filter": "lssti", "mag": 19.09, "magerr": 0.01, "limiting_mag": 22.4,
+    {"mjd": 61357.334, "filter": "lssti", "mag": 19.09, "magerr": 0.01, "limiting_mag": 22.4, "snr": 108.6,
+     "instrument_name": "LSSTCam"},
+    # low-S/N forced photometry: Orcus Gate still returns a mag, but this is a non-detection
+    {"mjd": 61358.310, "filter": "lsstr", "mag": 25.9, "magerr": 2.2, "limiting_mag": 24.1, "snr": 0.5,
      "instrument_name": "LSSTCam"},
 ]
 
@@ -135,7 +138,7 @@ class OrcusPhotometryIngestTest(TestCase):
         self.target._defer_vetting = True  # skip the real post-save vetting hook
         self.target.save()
         self.photometry = [
-            {"mjd": 61000 + i / 100, "filter": "lssti", "mag": 19 + i / 1000, "magerr": 0.01,
+            {"mjd": 61000 + i / 100, "filter": "lssti", "mag": 19 + i / 1000, "magerr": 0.01, "snr": 100.,
              "instrument_name": "LSSTCam"}
             for i in range(1500)
         ]
@@ -185,9 +188,16 @@ class RunOrcusQueryTest(TestCase):
             set(target.aliases.values_list("name", flat=True)), {"171194030183415819", "ZTF26acisktj"}
         )
         phot = PhotometryReducedDatum.objects.filter(target=target, source_name="OrcusGate")
-        self.assertEqual(phot.count(), 3)
-        nondet = phot.get(brightness__isnull=True)
-        self.assertEqual((nondet.bandpass, nondet.limit), ("lsstg", 21.5))
+        self.assertEqual(phot.count(), 4)
+        self.assertEqual(
+            set(phot.filter(brightness__isnull=False).values_list("bandpass", "brightness", "brightness_error")),
+            {("lsstu", 19.73, 0.05), ("lssti", 19.09, 0.01)},
+        )
+        # the negative-flux point and the low-S/N point that still had a mag are both limits
+        self.assertEqual(
+            set(phot.filter(brightness__isnull=True).values_list("bandpass", "limit", "brightness_error")),
+            {("lsstg", 21.5, None), ("lsstr", 24.1, None)},
+        )
         # photometry is requested for both of the target's Orcus Gate object IDs
         phot_urls = {c.args[0] for c in mock_get.call_args_list}
         self.assertIn("https://orcusgate.org/api/sources/ZTF26acisktj/photometry", phot_urls)
@@ -201,7 +211,7 @@ class RunOrcusQueryTest(TestCase):
 
         self.assertEqual(Target.objects.count(), len(CANDIDATES))
         self.assertEqual(TargetName.objects.filter(target__name="SN2026ajoi").count(), 2)
-        self.assertEqual(PhotometryReducedDatum.objects.count(), 3)
+        self.assertEqual(PhotometryReducedDatum.objects.count(), 4)
 
     def test_matches_existing_target_by_position(self, mock_get, mock_vet):
         existing = Target.objects.create(
@@ -212,4 +222,4 @@ class RunOrcusQueryTest(TestCase):
         self.assertFalse(Target.objects.filter(name="SN2026ajoi").exists())
         self.assertEqual(set(existing.aliases.values_list("name", flat=True)),
                          {"171194030183415819", "ZTF26acisktj"})
-        self.assertEqual(PhotometryReducedDatum.objects.filter(target=existing).count(), 3)
+        self.assertEqual(PhotometryReducedDatum.objects.filter(target=existing).count(), 4)
