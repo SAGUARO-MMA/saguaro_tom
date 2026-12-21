@@ -2,7 +2,9 @@
 DataService for Orcus Gate, the SkyPortal frontend/API for the Babamul (BOOM) broker.
 
 Queries the candidates that passed one or more Orcus Gate filters since a start date, creates
-(or matches) a Target for each, and ingests its Orcus Gate photometry. Save a query in the TOM
+(or matches) a Target for each, and ingests its Orcus Gate forced photometry (only the forced
+photometry, because SAGUARO gets the alert photometry from ANTARES; see
+OrcusDataService.create_reduced_datums_from_query). Save a query in the TOM
 with "Days ago" set and run it from cron with `./manage.py rundataquery <query_id>` to ingest
 new candidates on a schedule.
 
@@ -33,6 +35,9 @@ DEFAULT_TIMEOUT = 60
 CONE_SEARCH_RADIUS_ARCSEC = 2.0
 NUM_PER_PAGE = 500
 DETECTION_THRESHOLD_SNR = 5.0  # as for Rubin and ZTF alerts
+# only forced photometry is ingested; see create_reduced_datums_from_query for why
+FORCED_PHOTOMETRY_ORIGIN = "fp"
+FORCED_PHOTOMETRY_SOURCE_NAME = "OrcusGate FP"  # shown as e.g. "OrcusGate FP lsstr" in the light curve
 # Orcus Gate object IDs are survey IDs: LSST diaObjectIds (all digits) and ZTF object names
 ORCUS_OBJ_ID_PATTERN = re.compile(r"^(\d{12,20}|ZTF\d{2}[a-z]{7})$")
 
@@ -210,16 +215,36 @@ class OrcusDataService(DataService):
         return photometry
 
     def create_reduced_datums_from_query(self, target, data=None, data_type="photometry", **kwargs):
-        """Save the Orcus Gate photometry points that we don't already have"""
+        """Save the Orcus Gate forced photometry points that we don't already have"""
+        # ONLY FORCED PHOTOMETRY IS INGESTED. THIS IS SPECIFIC TO SAGUARO.
+        #
+        # Orcus Gate serves two kinds of LSST/ZTF photometry for each object:
+        #   - alert photometry (no origin): the difference-image detections from the survey alerts
+        #   - forced photometry (origin "fp"): measured at the object's position in every visit,
+        #     including the visits where it was not detected
+        # SAGUARO already ingests the alert photometry from ANTARES, both from the ANTARES alert
+        # stream (custom_code.alertstream_handlers.handle_antares_stream) and during vetting
+        # (custom_code.hooks.vet_or_post_error), for every target. Storing the Orcus Gate copy too
+        # duplicated each alert point. The copies cannot be matched up and removed reliably: the
+        # two brokers' timestamps for the same exposure differ by up to ~40 s, which is comparable
+        # to the gap between consecutive visits, and ANTARES re-inserts its points every time a
+        # target is vetted. So we skip the alert photometry here and keep only the forced
+        # photometry, which ANTARES does not provide. It is stored under its own source name
+        # ("OrcusGate FP") so that it is labelled as forced photometry in the light curve.
+        #
+        # This is NOT appropriate for a TOM that does not also ingest ANTARES alert photometry:
+        # there, objects would be missing their alert detections. To make this data service
+        # reusable elsewhere, make ingesting the alert photometry a configuration option.
         if data_type != "photometry" or not data:
             return []
         existing = set(
-            PhotometryReducedDatum.objects.filter(target=target, source_name=self.name).values_list(
-                "timestamp", "bandpass", "instrument", "brightness", "limit"
-            )
+            PhotometryReducedDatum.objects.filter(target=target, source_name=FORCED_PHOTOMETRY_SOURCE_NAME)
+            .values_list("timestamp", "bandpass", "instrument", "brightness", "limit")
         )
         reduced_datums = []
         for point in data:
+            if point.get("origin") != FORCED_PHOTOMETRY_ORIGIN:
+                continue  # alert photometry, which we get from ANTARES (see above)
             # Orcus Gate returns a mag for any positive flux, however insignificant (e.g. forced
             # photometry), so only points above the detection threshold count as detections
             detected = point.get("snr") is not None and point["snr"] >= DETECTION_THRESHOLD_SNR
@@ -241,11 +266,11 @@ class OrcusDataService(DataService):
                 brightness_error=point.get("magerr") if mag is not None else None,
                 limit=limit,
                 unit="mag",
-                source_name=self.name,
+                source_name=FORCED_PHOTOMETRY_SOURCE_NAME,
             ))
             existing.add(key)
         # one bulk insert instead of validating and saving each point (several queries per point);
         # ignore_conflicts skips points that are already stored from another source
         PhotometryReducedDatum.objects.bulk_create(reduced_datums, batch_size=1000, ignore_conflicts=True)
-        logger.info(f"Added up to {len(reduced_datums)} new photometry points from Orcus Gate to {target.name}")
+        logger.info(f"Added up to {len(reduced_datums)} new forced photometry points from Orcus Gate to {target.name}")
         return reduced_datums

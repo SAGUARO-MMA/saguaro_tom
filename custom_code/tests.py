@@ -30,14 +30,17 @@ ORCUS_FILTERS = [
 
 ORCUS_PHOTOMETRY = [
     {"mjd": 61355.329, "filter": "lsstu", "mag": 19.73, "magerr": 0.05, "limiting_mag": 22.1, "snr": 21.7,
-     "instrument_name": "LSSTCam"},
+     "instrument_name": "LSSTCam", "origin": "fp"},
     {"mjd": 61356.300, "filter": "lsstg", "mag": None, "magerr": None, "limiting_mag": 21.5, "snr": -0.8,
-     "instrument_name": "LSSTCam"},
+     "instrument_name": "LSSTCam", "origin": "fp"},
     {"mjd": 61357.334, "filter": "lssti", "mag": 19.09, "magerr": 0.01, "limiting_mag": 22.4, "snr": 108.6,
-     "instrument_name": "LSSTCam"},
+     "instrument_name": "LSSTCam", "origin": "fp"},
     # low-S/N forced photometry: Orcus Gate still returns a mag, but this is a non-detection
     {"mjd": 61358.310, "filter": "lsstr", "mag": 25.9, "magerr": 2.2, "limiting_mag": 24.1, "snr": 0.5,
-     "instrument_name": "LSSTCam"},
+     "instrument_name": "LSSTCam", "origin": "fp"},
+    # alert photometry, which SAGUARO gets from ANTARES instead
+    {"mjd": 61357.335, "filter": "lssti", "mag": 19.10, "magerr": 0.01, "limiting_mag": 22.4, "snr": 105.2,
+     "instrument_name": "LSSTCam", "origin": None},
 ]
 
 
@@ -139,7 +142,7 @@ class OrcusPhotometryIngestTest(TestCase):
         self.target.save()
         self.photometry = [
             {"mjd": 61000 + i / 100, "filter": "lssti", "mag": 19 + i / 1000, "magerr": 0.01, "snr": 100.,
-             "instrument_name": "LSSTCam"}
+             "instrument_name": "LSSTCam", "origin": "fp"}
             for i in range(1500)
         ]
 
@@ -187,7 +190,9 @@ class RunOrcusQueryTest(TestCase):
         self.assertEqual(
             set(target.aliases.values_list("name", flat=True)), {"171194030183415819", "ZTF26acisktj"}
         )
-        phot = PhotometryReducedDatum.objects.filter(target=target, source_name="OrcusGate")
+        # only the forced photometry is stored, labelled as such; the alert point is skipped
+        self.assertEqual(PhotometryReducedDatum.objects.filter(target=target).count(), 4)
+        phot = PhotometryReducedDatum.objects.filter(target=target, source_name="OrcusGate FP")
         self.assertEqual(phot.count(), 4)
         self.assertEqual(
             set(phot.filter(brightness__isnull=False).values_list("bandpass", "brightness", "brightness_error")),
