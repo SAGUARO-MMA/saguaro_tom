@@ -9,8 +9,8 @@ from tom_targets.models import Target, TargetExtra
 from slack_notifier.slack_filters import NearbyNuclearSlackFilter
 
 
-def host(name, dist, offset):
-    return {"ID": name, "Dist": dist, "Offset": offset, "Source": "GLADE+", "PCC": 0.01}
+def host(name, dist, offset, source="GLADE+", z_type="spec-z", pcc=0.01):
+    return {"ID": name, "Dist": dist, "Offset": offset, "Source": source, "z_type": z_type, "PCC": pcc}
 
 
 class NearbyNuclearSlackFilterTest(TestCase):
@@ -53,8 +53,14 @@ class NearbyNuclearSlackFilterTest(TestCase):
 
         self.assertIn("AT2026ajoi", msg)
         self.assertIn("RA, Dec = 151.51659, +2.43585 (10:06:03.981 +02:26:09.04)", msg)
-        self.assertIn('342 Mpc (NGC 1, 0.30" offset)', msg)
-        self.assertIn(f"Latest detection: 19.15 mag in lssty (MJD {self.now - 0.5:.2f}, from OrcusGate)", msg)
+        self.assertIn("Matched with NGC 1 (GLADE+) at 342 Mpc. The most probable host galaxies are (up to 3):\n", msg)
+        self.assertIn('NGC 1 (GLADE+): 342 Mpc (spec-z), 0.30" offset, Pcc 0.010', msg)
+        latest = Time(self.now - 0.5, format="mjd")
+        self.assertIn(
+            f"Latest detection: 19.15 mag in lssty on {latest.strftime('%Y-%m-%d %H:%M')} UTC "
+            f"(MJD {latest.mjd:.2f}), 0.5 days ago, from OrcusGate",
+            msg,
+        )
 
     def test_no_detections(self):
         self.target.photometryreduceddatum_set.all().delete()
@@ -77,18 +83,20 @@ class NearbyNuclearSlackFilterTest(TestCase):
         self.add_photometry(self.now - 1, limit=21.0)
         self.assertIsNone(self.filter.filter_alert_stream(self.target))
 
-    def test_lists_up_to_three_qualifying_hosts(self):
+    def test_lists_three_most_probable_hosts(self):
+        # sorted by Pcc; the qualifying host (D) triggers the alert, but the top 3 are listed whatever they are
         self.set_extras(hosts=[
-            host("far", 1500, 0.1),  # beyond 1 Gpc
-            host("off-center", 100, 1.5),  # not nuclear
-            host("unknown distance", None, 0.1),
-            host("A", 10, 0.1), host("B", 20, 0.2), host("C", 1000, 1.0), host("D", 40, 0.4),
+            host("far", 1500, 0.1, source="LS DR10 South", z_type="photo-z", pcc=0.001),
+            host("off-center", 100, 1.5, pcc=0.002),
+            host("unknown", None, 0.1, z_type="no dist.", pcc=0.003),
+            host("D", 40, 0.4, pcc=0.004),
         ])
         msg = self.filter.filter_alert_stream(self.target)
-        for name in ["(A,", "(B,", "(C,"]:
-            self.assertIn(name, msg)
-        for name in ["(D,", "far", "off-center", "unknown distance"]:
-            self.assertNotIn(name, msg)
+        self.assertIn("Matched with D (GLADE+) at 40 Mpc.", msg)
+        self.assertIn('far (LS DR10 South): 1500 Mpc (photo-z), 0.10" offset, Pcc 0.001', msg)
+        self.assertIn('off-center (GLADE+): 100 Mpc (spec-z), 1.50" offset', msg)
+        self.assertIn('unknown (GLADE+): unknown distance (no dist.), 0.10" offset', msg)
+        self.assertNotIn("D (GLADE+):", msg)  # not in the list of the 3 most probable
 
     def test_rejections(self):
         cases = {

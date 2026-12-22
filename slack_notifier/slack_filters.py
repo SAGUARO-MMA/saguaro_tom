@@ -140,6 +140,16 @@ class NearbyNuclearSlackFilter(SlackNotifier):
             token = token,
         )
 
+    @staticmethod
+    def format_host(galaxy):
+        """e.g. 'NGC 1 (GLADE+): 342 Mpc (spec-z), 0.30" offset, Pcc 0.010'"""
+        dist = f'{galaxy["Dist"]:.0f} Mpc' if galaxy.get("Dist") is not None else 'unknown distance'
+        if galaxy.get("z_type"):
+            dist += f' ({galaxy["z_type"]})'
+        offset = f'{galaxy["Offset"]:.2f}"' if galaxy.get("Offset") is not None else 'unknown'
+        pcc = f'{galaxy["PCC"]:.3f}' if galaxy.get("PCC") is not None else 'unknown'
+        return f'{galaxy.get("ID")} ({galaxy.get("Source") or "unknown catalog"}): {dist}, {offset} offset, Pcc {pcc}'
+
     def filter_alert_stream(self, target):
         extras = {te.key: te.value for te in target.targetextra_set.filter(key__in=[
             "Host Galaxies", "Associated AGN", "Gaia Match", "PS1 Match", "ASASSN Match", "Classification"
@@ -154,12 +164,14 @@ class NearbyNuclearSlackFilter(SlackNotifier):
         if any(extras.get(key, "None") != "None" for key in ["Gaia Match", "PS1 Match", "ASASSN Match"]):
             return  # associated with a star/point source
 
-        hosts = [
-            galaxy for galaxy in json.loads(extras.get("Host Galaxies") or "[]")
+        hosts = json.loads(extras.get("Host Galaxies") or "[]")  # already sorted by Pcc
+        # the most probable host that is nearby and nuclear
+        match = next((
+            galaxy for galaxy in hosts
             if galaxy.get("Dist") is not None and galaxy["Dist"] <= self.max_dist
             and galaxy.get("Offset") is not None and galaxy["Offset"] <= self.max_offset
-        ][:3]  # already sorted by Pcc
-        if not hosts:
+        ), None)
+        if match is None:
             return
 
         latest = target.photometryreduceddatum_set.filter(brightness__isnull=False).order_by('timestamp').last()
@@ -176,15 +188,18 @@ class NearbyNuclearSlackFilter(SlackNotifier):
             f'Possible nearby nuclear transient {target.name}\n'
             f'RA, Dec = {target.ra:.5f}, {target.dec:+.5f} '
             f'({deg_to_sexigesimal(target.ra, "hms")} {deg_to_sexigesimal(target.dec, "dms")})\n'
-            'Host galaxies: ' + ', '.join(
-                f'{galaxy["Dist"]:.0f} Mpc ({galaxy["ID"]}, {galaxy["Offset"]:.2f}" offset)' for galaxy in hosts
-            ) + '\n'
+            f'Matched with {match.get("ID")} ({match.get("Source") or "unknown catalog"}) at {match["Dist"]:.0f} Mpc. '
+            'The most probable host galaxies are (up to 3):\n' + ''.join(
+                f'  • {self.format_host(galaxy)}\n' for galaxy in hosts[:3]
+            )
         )
 
+        latest_time = Time(latest.timestamp)
         slack_alert += (
             f'Latest detection: {latest.brightness:.2f} mag in {latest.bandpass} '
-            f'(MJD {Time(latest.timestamp).mjd:.2f}'
-            + (f', from {latest.source_name}' if latest.source_name else '') + ')\n'
+            f'on {latest_time.utc.strftime("%Y-%m-%d %H:%M")} UTC (MJD {latest_time.mjd:.2f}), '
+            f'{age_days:.1f} days ago'
+            + (f', from {latest.source_name}' if latest.source_name else '') + '\n'
         )
 
         target.tns_objname = split_name(target.name)['tns_objname']
