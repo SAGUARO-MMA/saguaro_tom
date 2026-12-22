@@ -19,6 +19,12 @@
             <a href="https://ztf.fink-portal.org/{{ target_name }}" target="_blank"><img src="https://ztf.fink-portal.org/assets/favicon.ico" alt="Fink" title="Fink" class="icon" /></a>
             <a href="https://lasair-ztf.lsst.ac.uk/objects/{{ target_name }}/" target="_blank"><img src="https://lasair-ztf.lsst.ac.uk/lasair/static/img/favicon/favicon.ico" alt="Lasair" title="Lasair" class="icon" /></a>
             <a href="https://sand.as.arizona.edu/sassy/ztf_q3c/zoid/{{ target_name }}/" target="_blank"><img src="https://astro.arizona.edu/favicon.ico" alt="SASSy" title="SASSy" class="icon" /></a>
+        {% elif target_name|lsst_object_id %}
+            {% with lsst_id=target_name|lsst_object_id %}
+            <a href="https://orcusgate.org/source/{{ lsst_id }}" target="_blank"><img src="https://orcusgate.org/favicon.png" alt="Orcus Gate" title="Orcus Gate" class="icon" /></a>
+            <a href="https://lasair.lsst.ac.uk/objects/{{ lsst_id }}/" target="_blank"><img src="https://lasair.lsst.ac.uk/lasair/static/img/favicon/favicon.ico" alt="Lasair" title="Lasair" class="icon" /></a>
+            <a href="https://lsst.fink-portal.org/{{ lsst_id }}" target="_blank"><img src="https://lsst.fink-portal.org/assets/favicon.ico" alt="Fink" title="Fink" class="icon" /></a>
+            {% endwith %}
         {% endif %}
         {% endwith %}
     </dd>

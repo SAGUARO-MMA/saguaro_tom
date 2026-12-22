@@ -11,7 +11,10 @@ from tom_dataservices.dataservices import QueryServiceError
 from tom_dataservices.models import DataServiceQuery
 from tom_targets.models import Target, TargetName
 
+from django.template.loader import render_to_string
+
 from custom_code.dataservices.orcus import OrcusDataService, OrcusForm
+from custom_code.templatetags.target_extras import lsst_object_id
 
 TEST_DATA = os.path.join(os.path.dirname(__file__), "test_data")
 
@@ -61,6 +64,30 @@ def fake_orcus_api(url, params=None, **kwargs):
     if "/photometry" in url:
         return mock_response([])
     raise ValueError(f"unexpected URL {url}")
+
+
+class LsstBrokerLinksTest(TestCase):
+    def test_lsst_object_id(self):
+        for name, expected in [
+            ("171194030183415819", "171194030183415819"),
+            ("LSST-P-DO-171194030183415819", "171194030183415819"),
+            ("LSST-AP-DO-171194030183415819", "171194030183415819"),
+            ("SN2026ajoi", None), ("ZTF26acisktj", None), ("2026aniz", None), ("ANT2026wld1yc1shnpj", None),
+        ]:
+            self.assertEqual(lsst_object_id(name), expected, name)
+
+    def test_target_page_links(self):
+        target = Target(name="170595944388100115", type="SIDEREAL", ra=1.0, dec=1.0)
+        target._defer_vetting = True  # skip the real post-save vetting hook
+        target.save()
+        TargetName.objects.create(target=target, name="LSST-P-DO-170595944388100115")
+        TargetName.objects.create(target=target, name="ZTF26acisktj")
+        html = render_to_string("tom_targets/partials/target_data.html", {"target": target})
+        # both LSST names link to the LSST brokers, and the ZTF name still links to the ZTF brokers
+        self.assertEqual(html.count('href="https://orcusgate.org/source/170595944388100115"'), 2)
+        self.assertEqual(html.count('href="https://lasair.lsst.ac.uk/objects/170595944388100115/"'), 2)
+        self.assertEqual(html.count('href="https://lsst.fink-portal.org/170595944388100115"'), 2)
+        self.assertIn('href="https://lasair-ztf.lsst.ac.uk/objects/ZTF26acisktj/"', html)
 
 
 class OrcusFormTest(SimpleTestCase):
