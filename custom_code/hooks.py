@@ -29,6 +29,7 @@ from django_tasks import task
 import traceback
 import re
 from slack_notifier.slack_notifier import SlackNotifier
+from slack_notifier.slack_filters import NearbyNuclearSlackFilter
 
 logger = logging.getLogger(__name__)
 # new_format = logging.Formatter('[%(asctime)s] %(levelname)s : s%(message)s')
@@ -300,6 +301,15 @@ def vet_or_post_error(
             
         # only save once to avoid too many recursive calls to this function
         target.save()
+
+        # alert on transients in the nuclei of nearby galaxies, using the vetting results saved above
+        if getattr(settings, "SLACK_TOKEN_TNS50", None):
+            try:
+                NearbyNuclearSlackFilter().send_slack_message(target=target)
+            except Exception as e:
+                logger.error(f"Nearby nuclear transient Slack alert failed for {target.name}: {e}")
+        else:
+            logger.info(f"Nearby nuclear transient Slack alert skipped for {target.name} (no Slack token configured)")
 
         try:
             if run_mpc:

@@ -288,6 +288,9 @@ DATA_SERVICES = BROKERS = {
         'bot_name': 'SAGUARO_Bot1',
         'base_url': 'https://www.wis-tns.org',  # do not add the trailing slash!
     },
+    'OrcusGate': {
+        'api_key': ORCUS_API_TOKEN,
+    },
 }
 
 CONE_SEARCH_RADIUS = 2.

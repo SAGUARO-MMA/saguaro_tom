@@ -16,6 +16,11 @@ class CustomCodeConfig(AppConfig):
 
         TargetList.get_absolute_url = get_absolute_url
 
+    def data_services(self):
+        return [
+            {'class': 'custom_code.dataservices.orcus.OrcusDataService'},
+        ]
+
     def target_detail_buttons(self):
         return [
             {'partial': 'custom_code/partials/tns_button.html'},

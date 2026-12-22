@@ -38,6 +38,20 @@ def split_name(name):
     return name_info
 
 
+LSST_OBJECT_ID = re.compile(r'^(?:LSST-[A-Z]+-DO-)?(\d{12,20})$')
+
+
+@register.filter
+@stringfilter
+def lsst_object_id(name):
+    """
+    The LSST diaObjectId in a target name, either bare (e.g., 171194030183415819, as named by Orcus Gate)
+    or as an ANTARES alias (e.g., LSST-P-DO-171194030183415819), otherwise None
+    """
+    match = LSST_OBJECT_ID.match(name)
+    return match.group(1) if match else None
+
+
 @register.inclusion_tag('tom_targets/partials/aladin_custom.html')
 def aladin_custom(target):
     """

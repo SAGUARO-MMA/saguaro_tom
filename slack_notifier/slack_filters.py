@@ -2,6 +2,8 @@
 Custom filters (i.e., subclasses of SlackNotifier)
 """
 import json
+import logging
+import re
 from datetime import datetime, timedelta
 from astropy.time import Time
 import numpy as np
@@ -11,6 +13,8 @@ from tom_targets.templatetags.targets_extras import deg_to_sexigesimal
 from custom_code.templatetags.target_extras import split_name
 from django.db.models import Q
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 ALERT_LINKS = ' '.join([f'<{link}|{service}>' for link, service in settings.TARGET_LINKS])
 
@@ -119,6 +123,90 @@ class AntaresSlackFilter(SlackNotifier):
         base_str += ' ' + ALERT_LINKS.format(target=target) 
         return base_str
                 
+class NearbyNuclearSlackFilter(SlackNotifier):
+    """
+    Transients that are not classified as supernovae, are not associated with an AGN or a point
+    source, are within max_offset arcsec of the center of a candidate host galaxy within max_dist Mpc,
+    and were last detected within max_age_days (so that, e.g., old transients newly reported to the
+    TNS don't alert)
+    """
+
+    def __init__(self, max_dist=1000., max_offset=1., max_age_days=14., token=settings.SLACK_TOKEN_TNS50):
+        self.max_dist = max_dist
+        self.max_offset = max_offset
+        self.max_age_days = max_age_days
+        super().__init__(
+            slack_channel = "nearby-nuclear-transient-alerts",
+            token = token,
+        )
+
+    @staticmethod
+    def format_host(galaxy):
+        """e.g. 'NGC 1 (GLADE+): 342 Mpc (spec-z), 0.30" offset, Pcc 0.010'"""
+        dist = f'{galaxy["Dist"]:.0f} Mpc' if galaxy.get("Dist") is not None else 'unknown distance'
+        if galaxy.get("z_type"):
+            dist += f' ({galaxy["z_type"]})'
+        offset = f'{galaxy["Offset"]:.2f}"' if galaxy.get("Offset") is not None else 'unknown'
+        pcc = f'{galaxy["PCC"]:.3f}' if galaxy.get("PCC") is not None else 'unknown'
+        return f'{galaxy.get("ID")} ({galaxy.get("Source") or "unknown catalog"}): {dist}, {offset} offset, Pcc {pcc}'
+
+    def filter_alert_stream(self, target):
+        extras = {te.key: te.value for te in target.targetextra_set.filter(key__in=[
+            "Host Galaxies", "Associated AGN", "Gaia Match", "PS1 Match", "ASASSN Match", "Classification"
+        ])}
+
+        # classified as a supernova, either by its TNS name or its TNS classification (e.g., SN Ia, SLSN-I)
+        if (split_name(target.name)["prefix"].strip() == "SN"
+                or re.match(r"(SN|SLSN)\b", extras.get("Classification") or "")):
+            return
+        if extras.get("Associated AGN") and json.loads(extras["Associated AGN"]):
+            return  # associated with an AGN
+        if any(extras.get(key, "None") != "None" for key in ["Gaia Match", "PS1 Match", "ASASSN Match"]):
+            return  # associated with a star/point source
+
+        hosts = json.loads(extras.get("Host Galaxies") or "[]")  # already sorted by Pcc
+        # the most probable host that is nearby and nuclear
+        match = next((
+            galaxy for galaxy in hosts
+            if galaxy.get("Dist") is not None and galaxy["Dist"] <= self.max_dist
+            and galaxy.get("Offset") is not None and galaxy["Offset"] <= self.max_offset
+        ), None)
+        if match is None:
+            return
+
+        latest = target.photometryreduceddatum_set.filter(brightness__isnull=False).order_by('timestamp').last()
+        if latest is None:
+            logger.info(f"Nearby nuclear transient alert skipped for {target.name}: no detections")
+            return
+        age_days = Time.now().mjd - Time(latest.timestamp).mjd
+        if age_days > self.max_age_days:
+            logger.info(f"Nearby nuclear transient alert skipped for {target.name}: "
+                        f"latest detection was {age_days:.0f} days ago")
+            return
+
+        slack_alert = (
+            f'Possible nearby nuclear transient {target.name}\n'
+            f'RA, Dec = {target.ra:.5f}, {target.dec:+.5f} '
+            f'({deg_to_sexigesimal(target.ra, "hms")} {deg_to_sexigesimal(target.dec, "dms")})\n'
+            f'Matched with {match.get("ID")} ({match.get("Source") or "unknown catalog"}) at {match["Dist"]:.0f} Mpc. '
+            'The most probable host galaxies are (up to 3):\n' + ''.join(
+                f'  • {self.format_host(galaxy)}\n' for galaxy in hosts[:3]
+            )
+        )
+
+        latest_time = Time(latest.timestamp)
+        slack_alert += (
+            f'Latest detection: {latest.brightness:.2f} mag in {latest.bandpass} '
+            f'on {latest_time.utc.strftime("%Y-%m-%d %H:%M")} UTC (MJD {latest_time.mjd:.2f}), '
+            f'{age_days:.1f} days ago'
+            + (f', from {latest.source_name}' if latest.source_name else '') + '\n'
+        )
+
+        target.tns_objname = split_name(target.name)['tns_objname']
+        slack_alert += ALERT_LINKS.format(target=target)
+        return slack_alert
+
+
 class DistanceLimitedSlackFilter(SlackNotifier):
 
     def __init__(self, max_dist, token=settings.SLACK_TOKEN_TNS):

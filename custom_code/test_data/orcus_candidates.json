@@ -1,0 +1,226 @@
+{
+  "status": "success",
+  "data": {
+    "queryID": "42a47283-dd68-44fb-a209-d1cbda45aecf",
+    "pageNumber": 1,
+    "numPerPage": 500,
+    "totalMatches": 8,
+    "candidates": [
+      {
+        "id": "171194030183415819",
+        "ra": 151.5165874937119,
+        "dec": 2.435845831793463,
+        "tns_name": "SN 2026ajoi",
+        "origin": "LSST",
+        "found_by": [
+          {
+            "broker": "BOOM",
+            "filter": "nearby_nuclear_transients",
+            "url": null,
+            "filter_id": 38,
+            "broker_id": 3
+          }
+        ],
+        "associated_objs": [
+          {
+            "obj_id": "ZTF26acisktj",
+            "ra": 151.5165528,
+            "dec": 2.435827,
+            "separation": 0.14201148724013815,
+            "super_obj_id": 9917,
+            "super_obj_name": null
+          }
+        ]
+      },
+      {
+        "id": "171303963715960857",
+        "ra": 150.5187664806397,
+        "dec": 2.695406190828373,
+        "tns_name": "AT 2026aniz",
+        "origin": "LSST",
+        "found_by": [
+          {
+            "broker": "BOOM",
+            "filter": "nearby_nuclear_transients",
+            "url": null,
+            "filter_id": 38,
+            "broker_id": 3
+          }
+        ],
+        "associated_objs": [
+          {
+            "obj_id": "2026aniz",
+            "ra": 150.518792,
+            "dec": 2.695429,
+            "separation": 0.12314188482360132,
+            "super_obj_id": 16195,
+            "super_obj_name": null
+          }
+        ]
+      },
+      {
+        "id": "171303965927931987",
+        "ra": 151.64439178307336,
+        "dec": 1.5337853460196136,
+        "tns_name": "AT 2026ameh",
+        "origin": "LSST",
+        "found_by": [
+          {
+            "broker": "BOOM",
+            "filter": "nearby_nuclear_transients",
+            "url": null,
+            "filter_id": 38,
+            "broker_id": 3
+          }
+        ],
+        "associated_objs": [
+          {
+            "obj_id": "2026ameh",
+            "ra": 151.64439720741186,
+            "dec": 1.53377768080011,
+            "separation": 0.033801288954632525,
+            "super_obj_id": 16400,
+            "super_obj_name": null
+          }
+        ]
+      },
+      {
+        "id": "170028511457706069",
+        "ra": 149.95437345086071,
+        "dec": 2.9212876321217363,
+        "tns_name": null,
+        "origin": "LSST",
+        "found_by": [
+          {
+            "broker": "BOOM",
+            "filter": "nearby_nuclear_transients",
+            "url": null,
+            "filter_id": 38,
+            "broker_id": 3
+          }
+        ],
+        "associated_objs": [
+          {
+            "obj_id": "A202502030959491p025517",
+            "ra": 149.9544259603355,
+            "dec": 2.921271798190269,
+            "separation": 0.19720630756743004,
+            "super_obj_id": 17432,
+            "super_obj_name": null
+          },
+          {
+            "obj_id": "A202502030959490p025517",
+            "ra": 149.9541186347328,
+            "dec": 2.921289322521172,
+            "separation": 0.9161661816007495,
+            "super_obj_id": 17432,
+            "super_obj_name": null
+          },
+          {
+            "obj_id": "ASKAP-2558",
+            "ra": 149.954491,
+            "dec": 2.921054,
+            "separation": 0.9412873259100112,
+            "super_obj_id": 17432,
+            "super_obj_name": null
+          }
+        ]
+      },
+      {
+        "id": "313871018539089932",
+        "ra": 149.35431951757454,
+        "dec": 3.704433522069433,
+        "tns_name": null,
+        "origin": "LSST",
+        "found_by": [
+          {
+            "broker": "BOOM",
+            "filter": "nearby_nuclear_transients",
+            "url": null,
+            "filter_id": 38,
+            "broker_id": 3
+          }
+        ],
+        "associated_objs": [
+          {
+            "obj_id": "A202504070957250p034217",
+            "ra": 149.35437013444383,
+            "dec": 3.704619609314298,
+            "separation": 0.6941546338984373,
+            "super_obj_id": 17438,
+            "super_obj_name": null
+          }
+        ]
+      },
+      {
+        "id": "313963353749848109",
+        "ra": 9.308377839290959,
+        "dec": -42.63754146287696,
+        "tns_name": null,
+        "origin": "LSST",
+        "found_by": [
+          {
+            "broker": "BOOM",
+            "filter": "nearby_nuclear_transients",
+            "url": null,
+            "filter_id": 38,
+            "broker_id": 3
+          }
+        ],
+        "associated_objs": [
+          {
+            "obj_id": "A202609260037140m423815",
+            "ra": 9.308143539905018,
+            "dec": -42.637470992359894,
+            "separation": 0.6703658339792973,
+            "super_obj_id": 9913,
+            "super_obj_name": null
+          }
+        ]
+      },
+      {
+        "id": "171264332352454737",
+        "ra": 8.180554794041912,
+        "dec": -44.077485829934076,
+        "tns_name": "SN 2026akxw",
+        "origin": "LSST",
+        "found_by": [
+          {
+            "broker": "BOOM",
+            "filter": "nearby_nuclear_transients",
+            "url": null,
+            "filter_id": 38,
+            "broker_id": 3
+          }
+        ],
+        "associated_objs": []
+      },
+      {
+        "id": "313708286252154971",
+        "ra": 9.445901598542555,
+        "dec": -42.64008594838448,
+        "tns_name": "AT 2026aicl",
+        "origin": "LSST",
+        "found_by": [
+          {
+            "broker": "BOOM",
+            "filter": "nearby_nuclear_transients",
+            "url": null,
+            "filter_id": 38,
+            "broker_id": 3
+          }
+        ],
+        "associated_objs": [
+          {
+            "obj_id": "ASKAP-33632",
+            "ra": 9.445951000000008,
+            "dec": -42.639663,
+            "separation": 1.5282243958484112,
+            "super_obj_id": 9989,
+            "super_obj_name": null
+          }
+        ]
+      }
+    ]
+  }
+}
