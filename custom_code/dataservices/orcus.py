@@ -191,6 +191,14 @@ class OrcusDataService(DataService):
         )
         if existing is not None:
             logger.info(f"Orcus Gate candidate {target_result['name']} matches existing target {existing.name}")
+            names = {existing.name, *existing.aliases.values_list("name", flat=True)}
+            # the candidate's own name (e.g., its LSST diaObjectId, if it has no TNS name) is not in its
+            # aliases, so add it; otherwise we can't query the Orcus Gate photometry for the existing target
+            if target_result["name"] not in names:
+                target_result["aliases"] = [target_result["name"]] + target_result.get("aliases", [])
+            # vet the existing target again once its Orcus Gate data are in (see to_reduced_datums),
+            # but only the first time Orcus Gate finds it, not on every query that returns it
+            existing._orcus_first_match = target_result["orcus_id"] not in names
             return existing
         return Target(
             name=target_result["name"],
@@ -213,6 +221,20 @@ class OrcusDataService(DataService):
                 logger.warning(f"Could not get Orcus Gate photometry for {obj_id}: {e}")
         self.photometry_results = photometry
         return photometry
+
+    def to_reduced_datums(self, target, data_results=None, **kwargs):
+        """Save the Orcus Gate data, then vet an existing target that Orcus Gate found for the first time"""
+        reduced_datums = super().to_reduced_datums(target, data_results, **kwargs)
+        # new targets are vetted by the target_post_save hook, but existing ones are not, so vet them here
+        # (including the Slack alerts) as if they were new
+        if getattr(target, "_orcus_first_match", False):
+            target._orcus_first_match = False
+            from custom_code.hooks import vet_or_post_error  # avoid a circular import
+            try:
+                vet_or_post_error(target=target, created=True)
+            except Exception as e:  # don't stop ingesting the other candidates
+                logger.error(f"Error vetting {target.name} after Orcus Gate matched it: {e}")
+        return reduced_datums
 
     def create_reduced_datums_from_query(self, target, data=None, data_type="photometry", **kwargs):
         """Save the Orcus Gate forced photometry points that we don't already have"""

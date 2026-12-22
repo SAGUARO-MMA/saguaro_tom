@@ -249,9 +249,40 @@ class RunOrcusQueryTest(TestCase):
         existing = Target.objects.create(
             name="AT2026xyz", type="SIDEREAL", ra=SN2026AJOI["ra"] + 1e-4, dec=SN2026AJOI["dec"]
         )
+        mock_vet.reset_mock()  # forget the vetting when it was created
         self.run_query()
 
         self.assertFalse(Target.objects.filter(name="SN2026ajoi").exists())
         self.assertEqual(set(existing.aliases.values_list("name", flat=True)),
-                         {"171194030183415819", "ZTF26acisktj"})
+                         {"SN2026ajoi", "171194030183415819", "ZTF26acisktj"})
+        self.assertEqual(PhotometryReducedDatum.objects.filter(target=existing).count(), 4)
+        # the existing target is vetted as if new, once its Orcus Gate photometry is in
+        existing_vets = [c for c in mock_vet.call_args_list if c.kwargs["target"].pk == existing.pk and c.kwargs["created"]]
+        self.assertEqual(len(existing_vets), 1)
+
+    def test_matches_existing_target_without_tns_name(self, mock_get, mock_vet):
+        # e.g. AT2026qrg, which Orcus Gate returned as 313708285401235521 because it has no TNS name there
+        candidate = dict(SN2026AJOI, tns_name=None)
+        response = dict(ORCUS_RESPONSE["data"], candidates=[candidate], totalMatches=1)
+
+        def fake_api(url, params=None, **kwargs):
+            if url.endswith("/api/candidates"):
+                return mock_response(response)
+            return fake_orcus_api(url, params, **kwargs)
+
+        mock_get.side_effect = fake_api
+        existing = Target.objects.create(name="AT2026qrg", type="SIDEREAL", ra=candidate["ra"], dec=candidate["dec"])
+        mock_vet.reset_mock()
+        self.run_query()
+
+        self.assertEqual(Target.objects.count(), 1)
+        self.assertEqual(set(existing.aliases.values_list("name", flat=True)), {"171194030183415819", "ZTF26acisktj"})
+        self.assertEqual(PhotometryReducedDatum.objects.filter(target=existing).count(), 4)
+        self.assertEqual([c.kwargs["created"] for c in mock_vet.call_args_list].count(True), 1)
+
+        # later queries that return it again don't vet it again or add anything
+        mock_vet.reset_mock()
+        self.run_query()
+        self.assertFalse(any(c.kwargs["created"] for c in mock_vet.call_args_list))
+        self.assertEqual(existing.aliases.count(), 2)
         self.assertEqual(PhotometryReducedDatum.objects.filter(target=existing).count(), 4)
