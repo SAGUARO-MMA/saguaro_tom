@@ -19,6 +19,8 @@ class NearbyNuclearSlackFilterTest(TestCase):
         self.target._defer_vetting = True  # skip the real post-save vetting hook
         self.target.save()
         self.set_extras(hosts=[host("NGC 1", 342.4, 0.3)])
+        self.now = Time.now().mjd
+        self.add_photometry(self.now - 1, mag=20.0)  # a recent detection, so the target passes by default
         self.filter = NearbyNuclearSlackFilter(token="test-token")
 
     def set_extras(self, hosts=None, agn=None, gaia="None", ps1="None", asassn="None", classification=None):
@@ -43,20 +45,37 @@ class NearbyNuclearSlackFilterTest(TestCase):
         )
 
     def test_message(self):
-        self.add_photometry(61390.1, mag=19.5, bandpass="lssti")
-        self.add_photometry(61395.33, mag=19.15)
-        self.add_photometry(61396.0, limit=21.0)  # a later nondetection is not the latest detection
+        self.add_photometry(self.now - 5, mag=19.5, bandpass="lssti")
+        self.add_photometry(self.now - 0.5, mag=19.15)
+        self.add_photometry(self.now - 0.1, limit=21.0)  # a later nondetection is not the latest detection
 
         msg = self.filter.filter_alert_stream(self.target)
 
         self.assertIn("AT2026ajoi", msg)
         self.assertIn("RA, Dec = 151.51659, +2.43585 (10:06:03.981 +02:26:09.04)", msg)
         self.assertIn('342 Mpc (NGC 1, 0.30" offset)', msg)
-        self.assertIn("Latest detection: 19.15 mag in lssty (MJD 61395.33, from OrcusGate)", msg)
+        self.assertIn(f"Latest detection: 19.15 mag in lssty (MJD {self.now - 0.5:.2f}, from OrcusGate)", msg)
 
     def test_no_detections(self):
-        msg = self.filter.filter_alert_stream(self.target)
-        self.assertIn("Latest detection: no detections yet", msg)
+        self.target.photometryreduceddatum_set.all().delete()
+        self.assertIsNone(self.filter.filter_alert_stream(self.target))
+
+    def test_old_detection(self):
+        self.target.photometryreduceddatum_set.all().delete()
+        self.add_photometry(self.now - 30, mag=19.5)
+        self.assertIsNone(self.filter.filter_alert_stream(self.target))
+
+    def test_recent_detection(self):
+        self.target.photometryreduceddatum_set.all().delete()
+        self.add_photometry(self.now - 30, mag=19.5)
+        self.add_photometry(self.now - 2, mag=19.5)
+        self.assertIsNotNone(self.filter.filter_alert_stream(self.target))
+
+    def test_recent_limit_does_not_count(self):
+        self.target.photometryreduceddatum_set.all().delete()
+        self.add_photometry(self.now - 30, mag=19.5)
+        self.add_photometry(self.now - 1, limit=21.0)
+        self.assertIsNone(self.filter.filter_alert_stream(self.target))
 
     def test_lists_up_to_three_qualifying_hosts(self):
         self.set_extras(hosts=[

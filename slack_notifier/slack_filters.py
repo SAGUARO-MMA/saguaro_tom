@@ -2,6 +2,7 @@
 Custom filters (i.e., subclasses of SlackNotifier)
 """
 import json
+import logging
 import re
 from datetime import datetime, timedelta
 from astropy.time import Time
@@ -12,6 +13,8 @@ from tom_targets.templatetags.targets_extras import deg_to_sexigesimal
 from custom_code.templatetags.target_extras import split_name
 from django.db.models import Q
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 ALERT_LINKS = ' '.join([f'<{link}|{service}>' for link, service in settings.TARGET_LINKS])
 
@@ -123,12 +126,15 @@ class AntaresSlackFilter(SlackNotifier):
 class NearbyNuclearSlackFilter(SlackNotifier):
     """
     Transients that are not classified as supernovae, are not associated with an AGN or a point
-    source, and are within max_offset arcsec of the center of a candidate host galaxy within max_dist Mpc
+    source, are within max_offset arcsec of the center of a candidate host galaxy within max_dist Mpc,
+    and were last detected within max_age_days (so that, e.g., old transients newly reported to the
+    TNS don't alert)
     """
 
-    def __init__(self, max_dist=1000., max_offset=1., token=settings.SLACK_TOKEN_TNS50):
+    def __init__(self, max_dist=1000., max_offset=1., max_age_days=14., token=settings.SLACK_TOKEN_TNS50):
         self.max_dist = max_dist
         self.max_offset = max_offset
+        self.max_age_days = max_age_days
         super().__init__(
             slack_channel = "nearby-nuclear-transient-alerts",
             token = token,
@@ -156,6 +162,16 @@ class NearbyNuclearSlackFilter(SlackNotifier):
         if not hosts:
             return
 
+        latest = target.photometryreduceddatum_set.filter(brightness__isnull=False).order_by('timestamp').last()
+        if latest is None:
+            logger.info(f"Nearby nuclear transient alert skipped for {target.name}: no detections")
+            return
+        age_days = Time.now().mjd - Time(latest.timestamp).mjd
+        if age_days > self.max_age_days:
+            logger.info(f"Nearby nuclear transient alert skipped for {target.name}: "
+                        f"latest detection was {age_days:.0f} days ago")
+            return
+
         slack_alert = (
             f'Possible nearby nuclear transient {target.name}\n'
             f'RA, Dec = {target.ra:.5f}, {target.dec:+.5f} '
@@ -165,15 +181,11 @@ class NearbyNuclearSlackFilter(SlackNotifier):
             ) + '\n'
         )
 
-        latest = target.photometryreduceddatum_set.filter(brightness__isnull=False).order_by('timestamp').last()
-        if latest is None:
-            slack_alert += 'Latest detection: no detections yet\n'
-        else:
-            slack_alert += (
-                f'Latest detection: {latest.brightness:.2f} mag in {latest.bandpass} '
-                f'(MJD {Time(latest.timestamp).mjd:.2f}'
-                + (f', from {latest.source_name}' if latest.source_name else '') + ')\n'
-            )
+        slack_alert += (
+            f'Latest detection: {latest.brightness:.2f} mag in {latest.bandpass} '
+            f'(MJD {Time(latest.timestamp).mjd:.2f}'
+            + (f', from {latest.source_name}' if latest.source_name else '') + ')\n'
+        )
 
         target.tns_objname = split_name(target.name)['tns_objname']
         slack_alert += ALERT_LINKS.format(target=target)
